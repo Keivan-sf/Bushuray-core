@@ -4,9 +4,7 @@ import (
 	"bushuray-core/lib"
 	proxy "bushuray-core/lib/proxy/mainproxy"
 	"bushuray-core/structs"
-	"io"
 	"log"
-	"net/http"
 	"sync"
 )
 
@@ -25,13 +23,18 @@ func (cmd *Cmd) UpdateSubscription(data structs.UpdateSubscriptionData, proxy_ma
 		return
 	}
 
-	subscription_content, err := get(group.SubscriptionUrl, cmd.AppConfig.SubscriptionUserAgent)
+	subscription_content, err := fetchSubscription(group.SubscriptionUrl, cmd.AppConfig.SubscriptionUserAgent)
 	if err != nil {
 		cmd.warn("update-subscription-failed", "Failed to get subscription content")
 		return
 	}
 
 	db_profiles := lib.GetDBAddProfileDatasFromStr(subscription_content, data.GroupId)
+	if len(db_profiles) == 0 {
+		cmd.warn("update-subscription-failed", "Subscription contains no valid profiles")
+		return
+	}
+
 	status := proxy_manager.GetStatus()
 	keep_profile_id := 0
 	if status.Connection == "connected" && status.Profile.GroupId == data.GroupId {
@@ -46,39 +49,4 @@ func (cmd *Cmd) UpdateSubscription(data structs.UpdateSubscriptionData, proxy_ma
 	}
 	cmd.send("subscription-updated", structs.SubscriptionUpdated{GroupId: data.GroupId, Profiles: profiles})
 
-}
-
-func get(url string, userAgent string) (string, error) {
-	req, err := newSubscriptionRequest(url, userAgent)
-	if err != nil {
-		return "", err
-	}
-
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-
-	bodyBytes, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return "", err
-	}
-
-	return string(bodyBytes), nil
-}
-
-func newSubscriptionRequest(url string, userAgent string) (*http.Request, error) {
-	req, err := http.NewRequest(http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	if userAgent == "" {
-		req.Header["User-Agent"] = nil
-	} else {
-		req.Header.Set("User-Agent", userAgent)
-	}
-
-	return req, nil
 }
